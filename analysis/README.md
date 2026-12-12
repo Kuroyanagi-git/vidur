@@ -32,9 +32,43 @@ decode だけ、batch `B`、コンテキスト `k`:
 
 リクエスト全体の μ は、そのリクエストが通った反復時間の和です。prefill を chunk 長 `C` で切る場合は、各 chunk の `c` とそこまでの `k` で上式を足します。最初の出力トークンは最後の prefill 反復で出るので、その後の decode 反復数は出力長から 1 を引いた数です。同居するリクエストがいると `n` と `B` が変わるため、同じ入力長でも μ は変わります。
 
+## `k` と active token
+
+`k` は、その反復の開始時点で、リクエスト 1 件の KV cache に既にあるトークン数です。処理中の全リクエストの KV を足した数でも、入力長そのものでも、出力長そのものでもありません。
+
+入力長 `P`、出力長 `D`、chunk 長 `C` の 1 件は次のように進みます。
+
+| 反復 | `c` または batch | `k` |
+| --- | --- | --- |
+| prefill の各 chunk | その chunk のトークン数 `c`（最後の chunk は端数） | その chunk より前に処理済みのトークン数。prefix がなければ 0、`C`、`2C` と増える |
+| 最後の prefill | 上と同じ | 上と同じ。この反復で最初の出力トークンが出る |
+| その後の decode | その反復に載った decode 件数 `B` | 入力長に、そこまでに生成したトークン数を足したコンテキスト長。`P + 1` から始まり、1 反復ごとに 1 増えて `P + D - 1` で終わる |
+
+decode の回数は `D - 1` です。`k` の値は出力長 `D` ではありません。`D` は何回 decode するかを決めるだけで、各回の `k` はほぼ入力長の大きさです。
+
+batch に decode が複数あるとき、簡易式の `k` は各リクエストのコンテキスト長の平均です。Vidur の実行時間予測も、decode 完了済みリクエストの `num_processed_tokens` の平均を使います。batch 全体の KV トークン数はおよそ `B * k` で、decode attention の `beta * B * k` にすでに入っています。この合計を `k` に入れると、件数 `B` を二重に数えます。
+
+prefill のプロファイルは batch 1 件です。簡易式は chunk ごとの `c` と、その chunk 自身の `k` で計算して足します。同じ反復に prefill が複数あるとき、Vidur の Random Forest は各リクエストの `k` を合計し、chunk 長は二乗和の平方根にして表を引きます。簡易式とその集約は別です。
+
+GEMM の `n` は、その反復で行列積が走る active token 数です。prefill chunk の合計に、decode なら 1 リクエストあたり 1 トークンを足したものです。KV に載っているトークン数とは別です。decode では `n = B` で、`k` よりずっと小さいのが普通です。
+
+KV プール全体の使用率（確保済みブロック / 総ブロック）は、この式に入りません。空きが足りるかで、スケジューラがリクエストを待たせるか、batch に載せるか、preempt するかを決めます。同じ `B` と同じ各リクエストの `k` なら、プールが 30% でも 90% でもその反復の時間は同じです。使用率が高いと載る件数が減って `B` と `n` が変わり、preempt されたリクエストは prefill からやり直します。待ち時間と余分な反復は、μ の外で経過時間に足されます。
+
 ## 係数の当て方
 
-最小二乗で当てます。`coefficients.csv` の `fit` 列が次の 2 通りです。
+device、model、TP ごとに、実測 median へ最小二乗を 3 本独立に当て、係数 6 個を得ます。`a` は切片ではなく GEMM の傾きです。切片は `b`、`delta`、`epsilon` の 3 つです。
+
+| 係数 | 実測 | 回帰 |
+| --- | --- | --- |
+| `a`, `b` | `mlp.csv` のうち、その TP・ヘッド数・埋め込み次元の行。`attn_pre_proj`、`attn_post_proj`、`attn_rope`、二つの layernorm、`mlp_up_proj`、`mlp_act`、`mlp_down_proj`、`add` の median を足す | トークン数 `n` に対して `a * n + b` |
+| `alpha`, `delta` | `attention.csv` で `prefill_chunk_size > 0` の行。`time_stats.attn_prefill.median` | `c * (c + k)` に対して `alpha * c * (c + k) + delta` |
+| `beta`, `epsilon` | `prefill_chunk_size == 0` の行。`time_stats.attn_decode.median` | `B * k` に対して `beta * B * k + epsilon` |
+
+pipeline parallel が 1 の反復時間は、上の GEMM と該当する attention を足して `num_layers` を掛けたものです。層数は CSV に無く、モデル定義の値です。
+
+この 6 個に入らないものは、TP の all-reduce、pipeline の send/recv、CPU 上の schedule と sampler、待ち行列、KV プールの使用率、preempt 後のやり直しです。TP が 2 以上の通信時間は、この μ には含まれていません。
+
+`coefficients.csv` の `fit` 列が次の 2 通りです。
 
 | `fit` | 使う点 |
 | --- | --- |
@@ -131,9 +165,29 @@ num_layers = 32
 | decode の運用域 | `composed_decode` | `batch>=32` |
 | 小さい batch も含めた全体 | 同じ component | `all` |
 
-`all` の decode は batch 1 付近の起動オーバーヘッドで MAPE が大きくなります。中央値 `median_ape_pct` も一緒に見てください。
+`all` の decode は batch 1 付近の起動オーバーヘッドで MAPE が大きくなります。中央値 `median_ape_pct` も一緒に見てください。MAPE は絶対値なので、簡易式が短いか長いかは出ません。符号は次の節です。
 
 A100、Llama-2-7B、TP=1、`operating` では、`composed_prefill` の `chunk>=512` が MAPE 2.5%（中央値 1.7%）、`composed_decode` の `batch>=32` が MAPE 9.5%（中央値 8.5%）です。全 69 プロファイルでは、prefill のこの行が MAPE 2〜9%（中央 3.3%）、decode が 3〜32%（中央 9.5%）です。A40 の大きいモデルで decode のずれが大きくなります。
+
+## Random Forest との差
+
+Vidur の Random Forest は、同じ median をオペレータごとに覚えます。GEMM はトークン数、prefill attention は `k` と `c^2`、decode attention は `B` と `k` です。格子の内側では実測にほぼ張り付くので、簡易式と Random Forest の差は、簡易式と合成した実測（GEMM をトークン数で補間し、attention の median を足したもの）の差とほぼ同じです。下の 69 組は合成実測との比較です。明示的に Random Forest を学習した 4 組では、batch 64 以上の符号付き差がこの合成実測と一致しました。
+
+符号付き差は `(簡易式 − 比較対象) / 比較対象` です。負なら簡易式の方が短いです。
+
+prefill は chunk 512 以上で、調べた 4 組（A100 の Llama-2-7B と 70B、H100 の 7B、A40 の 70B TP4）の中央値が +0.1% から +0.9% です。点の約半分が上、半分が下なので、`μ_prefill` は簡易式と Random Forest で揃います。
+
+decode の batch 8 未満は、69 組中 62 組で簡易式の方が短く、うち 61 組は点の 90% 以上で短いです。`operating` の直線は `B >= 8` に当てるので、切片 `b + epsilon` が batch 1 の実測の床より下に出ます。A100、Llama-2-7B、TP=1 の 1 層では `b + epsilon = 0.16` ミリ秒です。`k = 512`、batch 1 の実測は 0.30 ミリ秒、式は 0.16 ミリ秒で、差は約 0.14 ミリ秒です。これは小さい batch の起動オーバーヘッドで、`B >= 8` の直線には乗っていません。batch 128 では同じ層の差が −0.03 ミリ秒（`k = 512`）と +0.06 ミリ秒（`k = 2048`）まで縮みます。小さい batch で簡易式の方が長い例外は、H100 の Qwen-72B TP8、internlm-20B TP4、Llama-2-7B の TP2 と TP4、phi-2、それに A100 の Llama-3-70B TP1 です。
+
+decode の batch 64 以上では差は縮みますが、prefill のような 1% 以内には揃いません。69 組の符号付き中央値の絶対値は、半数の組で 6%、9 割の組で 12.5% までです。5% 以内は 25 組、10% 以内は 56 組です。残った符号は短い側が多く、−5% より短いのが 37 組、+5% より長いのが 7 組です。70B 級だから簡易式が長くなる、という並びにはなりません。batch 64 以上で、70B 級の符号付き中央値をデバイスと TP でまとめると次です。
+
+| デバイス | TP 1–2 | TP 4–8 |
+| --- | --- | --- |
+| A100 | +6.5% | −4.6% |
+| A40 | −9.9% | −14.5% |
+| H100 | −4.6% | +0.8% |
+
+簡易式が長くなるのは、主に A100 で TP が 1 か 2 の 70B 級です。A40 の Llama-2-70B は batch を大きくしても −12% から −25% のまま短いです。
 
 ## 曲線の出力
 
