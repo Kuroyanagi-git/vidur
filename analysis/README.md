@@ -77,7 +77,14 @@ pipeline parallel が 1 の反復時間は、上の GEMM と該当する attenti
 
 飽和曲線（`plot_mu_saturation.py`）は `operating` の傾きを使い、decode の切片だけは合成した実測反復時間に合わせて引き直します。`b + epsilon` を層数倍した切片は、実測の反復時間より低く出るためです。その引き直した切片は `accuracy/` には無く、`analysis_output/curves/knee_summary.csv` の `t0_ms` です。`t0_component_sum_ms` が `num_layers * (b + epsilon)` です。
 
-knee はスループット `B / μ_token` が天井の半分になる batch で、`t0 / t1` です。`t1 = num_layers * (a + beta * k)` です。
+knee とスループットの天井は、この直線を batch 無限大まで延ばしたときの値です。ベンチマークの最大 batch（128）の実測を頭打ちとして読んだ数ではありません。計測範囲ではカーネル時間は batch にほぼ比例したままで、スループットが横ばいになる点は CSV にありません。
+
+```text
+μ_token(B, k) = t0 + t1 * B
+throughput(B) = B / μ_token * 1000  →  B を大きくすると 1000 / t1
+```
+
+`t1 = num_layers * (a + beta * k)` は、operating 域の実測に当てた傾きです。`a` は GEMM、`beta` は decode attention の最小二乗です。`t0` は曲線用に引き直した切片で、その傾きを保ったまま、合成した実測反復時間との残差の中央値です（`knee_summary.csv` の `t0_ms`）。天井は `1000 / t1` トークン/秒です。knee はスループットがこの天井の半分、つまり `1000 / (2 * t1)` になる batch で、直線なら `t0 / t1` に一意に決まります。図の点は実測、線と knee と天井の数値はこの直線です。KV に入る件数 `memory_batch_cap` はデバイスメモリからの別の上限で、スループットの天井ではありません。
 
 ## 実行
 
