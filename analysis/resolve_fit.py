@@ -45,9 +45,28 @@ from mu_formula import (  # noqa: E402
 COMPUTE_FIT = "operating"
 NETWORK_FIT = "size>=64KiB"
 LAUNCH_MS = 0.02
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_COMPUTE = Path("analysis_output/accuracy/coefficients.csv")
+DEFAULT_NETWORK = Path("analysis_output/network/all_reduce_coefficients.csv")
 PROFILED_MAX_BATCH = 128
 OPERATING_MIN_BATCH = 8
 CHUNK_CANDIDATES = (128, 256, 512, 1024)
+
+
+def _find_output(path: Path) -> Path:
+    """Find a coefficient CSV from the working directory or the repo root.
+
+    Notebooks often start in analysis/, while the CSV lives at the repo root.
+    """
+    if path.is_file():
+        return path
+    if not path.is_absolute():
+        rooted = REPO_ROOT / path
+        if rooted.is_file():
+            return rooted
+    raise FileNotFoundError(
+        f"Cannot find {path}. It is looked up from the current directory and from {REPO_ROOT / path}."
+    )
 
 
 def _token_budget(device: str, spec: dict, tp: int) -> int:
@@ -240,20 +259,22 @@ def resolve(
     model: str,
     tp: int,
     network: str | None = None,
-    compute_path: Path = Path("analysis_output/accuracy/coefficients.csv"),
-    network_path: Path = Path("analysis_output/network/all_reduce_coefficients.csv"),
+    compute_path: Path = DEFAULT_COMPUTE,
+    network_path: Path = DEFAULT_NETWORK,
 ) -> dict:
     """Return the unique fit and the batch, KV, and chunk limits.
 
     Raises KeyError when the compute profile or, for TP > 1, the network
     profile is missing. network is ignored when tp is 1.
     """
+    compute_path = _find_output(compute_path)
     spec = MODEL_SPECS[model]
     compute = _load_compute(compute_path)
     coeff = dict(compute[(device, model, tp)])
     hidden = int(spec["embedding_dim"])
     communicate = tp > 1
     if communicate:
+        network_path = _find_output(network_path)
         if not network:
             raise KeyError("network is required when tensor parallel is greater than 1")
         network_coeff = _load_network(network_path)[(network, tp)]
@@ -294,9 +315,11 @@ def resolve(
 
 
 def available(
-    compute_path: Path = Path("analysis_output/accuracy/coefficients.csv"),
-    network_path: Path = Path("analysis_output/network/all_reduce_coefficients.csv"),
+    compute_path: Path = DEFAULT_COMPUTE,
+    network_path: Path = DEFAULT_NETWORK,
 ) -> list[dict]:
+    compute_path = _find_output(compute_path)
+    network_path = _find_output(network_path)
     compute = _load_compute(compute_path)
     networks = _load_network(network_path)
     rows = []
@@ -317,8 +340,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--tp", type=int, default=None)
     parser.add_argument("--network", type=str, default=None)
     parser.add_argument("--list", action="store_true", help="List keys that resolve")
-    parser.add_argument("--compute", type=Path, default=Path("analysis_output/accuracy/coefficients.csv"))
-    parser.add_argument("--network-csv", type=Path, default=Path("analysis_output/network/all_reduce_coefficients.csv"))
+    parser.add_argument("--compute", type=Path, default=DEFAULT_COMPUTE)
+    parser.add_argument("--network-csv", type=Path, default=DEFAULT_NETWORK)
     return parser.parse_args()
 
 
