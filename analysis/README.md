@@ -340,6 +340,23 @@ Cj = min(残りの入力, Cmax - B)
 | `chunk_over_decode`、`chunk_within_2x` | その候補を `batch_high` に足した混合反復が、decode だけの反復の何倍か |
 | `contexts[].context` | 上の列を出したサンプルの `Kd`。実行中の `Kd` はリクエスト状態の平均 |
 
+### 出力から設計範囲を決める
+
+`contexts` は 5 本のサンプルです。設計で使うのは、想定する平均 `Kd` に一番近い 1 行です。`Kd` が 1024 前後なら `context` が 1024 の行だけを見ます。ほかの行は、コンテキストが伸びたときの上限がどれだけ下がるかを見るためのものです。
+
+H100、Llama-2-7B、TP=2、`h100_dgx`、`Kd = 1024` では次です。`batch_low` は 8、`batch_high` は 70.7、`batch_binding` は `knee`、`kv_batch_cap` は 263、`chunk_size` は 512、`chunk_within_2x` は真です。
+
+- 同時にメモリへ置く件数は 263 以下にします。`kv_token_budget` の 270208 は、重みを除いた KV の総トークン数で、`263 = 270208 / 1024` です。
+- スケジューラが 1 反復に載せる decode 件数 `B` は 8 以上 70 以下にします。70.7 は knee で、この行では KV の 263 より先に knee が来ています。
+- `Cmax` は 512 にします。Sarathi は反復ごとに `Cj = min(残りの入力, 512 - B)` とします。`B` が 70 のとき prefill へ残る枠は 442 トークンです。
+- その点は knee なので、decode 反復は `2 * t0` です。`t0` は 6.60 ミリ秒、反復は 13.2 ミリ秒です。天井 10711 トークン/秒は `B` を無限に増やした極限で、knee のスループットはその半分の約 5350 トークン/秒です。
+
+`context` が 128 の行は `knee_batch` が 299、`kv_batch_cap` が 2111 でも、`batch_high` は 128 です。`batch_binding` が `profiled` で、実測が batch 128 までしかないためです。この行で `B` を 299 まで取る根拠はありません。
+
+`chunk_over_decode` は、`Cj` を縮めずに候補のチャンクを `batch_high` へ足したときの倍率です。1.57 かつ `chunk_within_2x` が真なら、その `chunk_size` を `Cmax` にしてよい、という判定です。Sarathi が `Cj` を `Cmax - B` まで縮めると、実際の混合反復はこの倍率より短くなります。
+
+`device` と `network` は同じ装置の通信プロファイルにします。H100 の計算係数に `a100_dgx` の `q` と `p` を渡すと、通信だけ別の装置になり、`t0` と `batch_high` がずれます。H100 の TP=2 は `h100_dgx` または `h100_pairwise_nvlink` です。
+
 ```bash
 python analysis/resolve_fit.py --list
 python analysis/resolve_fit.py --device a100 --model meta-llama/Llama-2-7b-hf --tp 2 --network a100_dgx
