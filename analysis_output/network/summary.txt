@@ -1,0 +1,11 @@
+network                  workers fit              q_ms   us/MiB    MAPE      n
+a100_dgx                       2 size>=64KiB    0.0454     6.11    5.8%    986
+a100_dgx                       4 size>=64KiB    0.0549     8.60   13.4%    986
+a100_dgx                       8 size>=64KiB    0.0710    10.11   16.7%    986
+a100_pairwise_nvlink           2 size>=64KiB    0.0448     5.32    5.9%   2240
+a100_pairwise_nvlink           4 size>=64KiB    0.0727    66.38    2.1%   2240
+h100_dgx                       2 size>=64KiB    0.0240     3.44   12.5%    986
+h100_dgx                       4 size>=64KiB    0.0277     4.46    7.1%    986
+h100_dgx                       8 size>=64KiB    0.0348     5.01    6.4%    986
+h100_pairwise_nvlink           2 size>=64KiB    0.0172     5.31    6.5%    986
+h100_pairwise_nvlink           4 size>=64KiB    0.0468    31.69    6.4%    986
