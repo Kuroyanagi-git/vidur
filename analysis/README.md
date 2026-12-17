@@ -360,5 +360,179 @@ H100、Llama-2-7B、TP=2、`h100_dgx`、`Kd = 1024` では次です。`batch_low
 
 ```bash
 python analysis/resolve_fit.py --list
+a100   Qwen/Qwen-72B                                1 -
+a100   Qwen/Qwen-72B                                2 a100_dgx
+a100   Qwen/Qwen-72B                                2 a100_pairwise_nvlink
+a100   Qwen/Qwen-72B                                4 a100_dgx
+a100   Qwen/Qwen-72B                                4 a100_pairwise_nvlink
+a100   Qwen/Qwen-72B                                8 a100_dgx
+a100   codellama/CodeLlama-34b-Instruct-hf          1 -
+a100   codellama/CodeLlama-34b-Instruct-hf          2 a100_dgx
+a100   codellama/CodeLlama-34b-Instruct-hf          2 a100_pairwise_nvlink
+a100   codellama/CodeLlama-34b-Instruct-hf          4 a100_dgx
+a100   codellama/CodeLlama-34b-Instruct-hf          4 a100_pairwise_nvlink
+a100   codellama/CodeLlama-34b-Instruct-hf          8 a100_dgx
+a100   internlm/internlm-20b                        1 -
+a100   internlm/internlm-20b                        2 a100_dgx
+a100   internlm/internlm-20b                        2 a100_pairwise_nvlink
+a100   internlm/internlm-20b                        4 a100_dgx
+a100   internlm/internlm-20b                        4 a100_pairwise_nvlink
+a100   internlm/internlm-20b                        8 a100_dgx
+a100   meta-llama/Llama-2-70b-hf                    1 -
+a100   meta-llama/Llama-2-70b-hf                    2 a100_dgx
+a100   meta-llama/Llama-2-70b-hf                    2 a100_pairwise_nvlink
+a100   meta-llama/Llama-2-70b-hf                    4 a100_dgx
+a100   meta-llama/Llama-2-70b-hf                    4 a100_pairwise_nvlink
+a100   meta-llama/Llama-2-70b-hf                    8 a100_dgx
+a100   meta-llama/Llama-2-7b-hf                     1 -
+a100   meta-llama/Llama-2-7b-hf                     2 a100_dgx
+a100   meta-llama/Llama-2-7b-hf                     2 a100_pairwise_nvlink
+a100   meta-llama/Llama-2-7b-hf                     4 a100_dgx
+a100   meta-llama/Llama-2-7b-hf                     4 a100_pairwise_nvlink
+a100   meta-llama/Llama-2-7b-hf                     8 a100_dgx
+a100   meta-llama/Meta-Llama-3-70B                  1 -
+a100   meta-llama/Meta-Llama-3-70B                  2 a100_dgx
+a100   meta-llama/Meta-Llama-3-70B                  2 a100_pairwise_nvlink
+a100   meta-llama/Meta-Llama-3-70B                  4 a100_dgx
+a100   meta-llama/Meta-Llama-3-70B                  4 a100_pairwise_nvlink
+a100   meta-llama/Meta-Llama-3-70B                  8 a100_dgx
+a100   meta-llama/Meta-Llama-3-8B                   1 -
+a100   meta-llama/Meta-Llama-3-8B                   4 a100_dgx
+a100   meta-llama/Meta-Llama-3-8B                   4 a100_pairwise_nvlink
+a100   microsoft/phi-2                              1 -
+a40    Qwen/Qwen-72B                                1 -
+a40    codellama/CodeLlama-34b-Instruct-hf          1 -
+a40    internlm/internlm-20b                        1 -
+a40    meta-llama/Llama-2-70b-hf                    1 -
+a40    meta-llama/Llama-2-7b-hf                     1 -
+a40    microsoft/phi-2                              1 -
+h100   Qwen/Qwen-72B                                1 -
+h100   Qwen/Qwen-72B                                2 h100_dgx
+h100   Qwen/Qwen-72B                                2 h100_pairwise_nvlink
+h100   Qwen/Qwen-72B                                4 h100_dgx
+h100   Qwen/Qwen-72B                                4 h100_pairwise_nvlink
+h100   Qwen/Qwen-72B                                8 h100_dgx
+h100   codellama/CodeLlama-34b-Instruct-hf          1 -
+h100   codellama/CodeLlama-34b-Instruct-hf          2 h100_dgx
+h100   codellama/CodeLlama-34b-Instruct-hf          2 h100_pairwise_nvlink
+h100   codellama/CodeLlama-34b-Instruct-hf          4 h100_dgx
+h100   codellama/CodeLlama-34b-Instruct-hf          4 h100_pairwise_nvlink
+h100   codellama/CodeLlama-34b-Instruct-hf          8 h100_dgx
+h100   internlm/internlm-20b                        1 -
+h100   internlm/internlm-20b                        2 h100_dgx
+h100   internlm/internlm-20b                        2 h100_pairwise_nvlink
+h100   internlm/internlm-20b                        4 h100_dgx
+h100   internlm/internlm-20b                        4 h100_pairwise_nvlink
+h100   internlm/internlm-20b                        8 h100_dgx
+h100   meta-llama/Llama-2-70b-hf                    1 -
+h100   meta-llama/Llama-2-70b-hf                    2 h100_dgx
+h100   meta-llama/Llama-2-70b-hf                    2 h100_pairwise_nvlink
+h100   meta-llama/Llama-2-70b-hf                    4 h100_dgx
+h100   meta-llama/Llama-2-70b-hf                    4 h100_pairwise_nvlink
+h100   meta-llama/Llama-2-70b-hf                    8 h100_dgx
+h100   meta-llama/Llama-2-7b-hf                     1 -
+h100   meta-llama/Llama-2-7b-hf                     2 h100_dgx
+h100   meta-llama/Llama-2-7b-hf                     2 h100_pairwise_nvlink
+h100   meta-llama/Llama-2-7b-hf                     4 h100_dgx
+h100   meta-llama/Llama-2-7b-hf                     4 h100_pairwise_nvlink
+h100   meta-llama/Llama-2-7b-hf                     8 h100_dgx
+h100   microsoft/phi-2                              1 -
+77 configurations
+```
+```bash
 python analysis/resolve_fit.py --device a100 --model meta-llama/Llama-2-7b-hf --tp 2 --network a100_dgx
+{
+  "device": "h100",
+  "model": "meta-llama/Llama-2-7b-hf",
+  "tp": 2,
+  "network": "a100_dgx",
+  "hidden": 4096,
+  "num_layers": 32,
+  "communicate": true,
+  "kv_token_budget": 270208,
+  "weights_fit": true,
+  "coefficients": {
+    "a_ms_per_token": 0.00031863335539535016,
+    "b_ms": 0.08484676856343036,
+    "alpha": 5.211844172611951e-08,
+    "delta_ms": 0.030253100568336536,
+    "beta": 2.4856855242698035e-06,
+    "epsilon_ms": 0.03341779181587644,
+    "q_ms": 0.045445052641215664,
+    "p_ms_per_byte": 5.8234558696764595e-09,
+    "launch_ms": 0.02
+  },
+  "contexts": [
+    {
+      "context": 128,
+      "t0_ms": 7.97294930117562,
+      "t1_ms": 0.023430803311061253,
+      "knee_batch": 340.27639579099434,
+      "throughput_ceiling_tok_s": 42678.86110110097,
+      "kv_batch_cap": 2111,
+      "batch_low": 8,
+      "batch_high": 128.0,
+      "batch_binding": "profiled",
+      "chunk_size": 512,
+      "chunk_over_decode": 1.7463491218247766,
+      "chunk_within_2x": true
+    },
+    {
+      "context": 512,
+      "t0_ms": 7.97294930117562,
+      "t1_ms": 0.0539749070332886,
+      "knee_batch": 147.7158505573408,
+      "throughput_ceiling_tok_s": 18527.127788904905,
+      "kv_batch_cap": 527,
+      "batch_low": 8,
+      "batch_high": 128.0,
+      "batch_binding": "profiled",
+      "chunk_size": 512,
+      "chunk_over_decode": 1.5502725321088804,
+      "chunk_within_2x": true
+    },
+    {
+      "context": 1024,
+      "t0_ms": 7.97294930117562,
+      "t1_ms": 0.09470037866292506,
+      "knee_batch": 84.19131384420756,
+      "throughput_ceiling_tok_s": 10559.619867618303,
+      "kv_batch_cap": 263,
+      "batch_low": 8,
+      "batch_high": 84.19131384420756,
+      "batch_binding": "knee",
+      "chunk_size": 512,
+      "chunk_over_decode": 1.5135496923867584,
+      "chunk_within_2x": true
+    },
+    {
+      "context": 2048,
+      "t0_ms": 7.97294930117562,
+      "t1_ms": 0.17615132192219796,
+      "knee_batch": 45.261932832369496,
+      "throughput_ceiling_tok_s": 5676.937244000232,
+      "kv_batch_cap": 131,
+      "batch_low": 8,
+      "batch_high": 45.261932832369496,
+      "batch_binding": "knee",
+      "chunk_size": 512,
+      "chunk_over_decode": 1.5135496923867588,
+      "chunk_within_2x": true
+    },
+    {
+      "context": 4096,
+      "t0_ms": 7.97294930117562,
+      "t1_ms": 0.3390532084407438,
+      "knee_batch": 23.515333589798633,
+      "throughput_ceiling_tok_s": 2949.3895798799663,
+      "kv_batch_cap": 65,
+      "batch_low": 8,
+      "batch_high": 23.515333589798633,
+      "batch_binding": "knee",
+      "chunk_size": 512,
+      "chunk_over_decode": 1.5135496923867586,
+      "chunk_within_2x": true
+    }
+  ]
+}
 ```
