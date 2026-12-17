@@ -285,6 +285,19 @@ batch 128 以下の点は、その `k` に近い合成実測です。各線上�
 
 この関数はスケジューラではありません。1 反復の処理時間に使う係数と、設計時に見る範囲を返します。反復ごとの `Ip`、`Id`、`Cj`、`B`、`Kp`、`Kd` は DES の状態から渡します。`contexts` の `context` は、その範囲を描くために固定した decode 側の平均 KV 長 `Kd` です。
 
+### `Tbatch` の計算
+
+`t_batch(resolved, Ip=..., Cj=..., Kp=..., Id=..., B=..., Kd=...)` は、`resolve` の戻り値で 1 反復の時間（ミリ秒）を返します。`t_batch_terms` は層あたりの内訳も返します。
+
+```
+n = Ip * Cj + Id * B
+Tar(n) = q + p * (2 * H * n)
+Tbatch = L * [a*n + b + Ip*{α*Cj*(Cj+Kp)+δ} + Id*{β*B*Kd+ε} + 2*(Tar(n)+t_launch)]
+```
+
+`Ip` と `Id` は、その反復に Prefill または Decode があるとき 1、無いとき 0 です。TP=1 では `q`、`p`、`t_launch` は 0 です。`analysis/t_batch.ipynb` が H100、Llama-2-7B、TP=2、`h100_dgx` で、decode だけ、prefill だけ、混合の 3 通りを計算します。
+
+
 ### `batch_high` とチャンク
 
 `contexts` の各行は `Kd` を 128、512、1024、2048、4096 に固定したときの目安です。

@@ -128,6 +128,59 @@ def iteration_ms(
     return layers * layer
 
 
+def t_batch_terms(
+    resolved: dict,
+    *,
+    Ip: int,
+    Cj: float,
+    Kp: float,
+    Id: int,
+    B: float,
+    Kd: float,
+) -> dict:
+    """Break one iteration into the DES formula. Times are milliseconds.
+
+    n = Ip*Cj + Id*B
+    Tar(n) = q + p*(2*H*n)
+    Tbatch = L * [a*n + b + Ip*{alpha*Cj*(Cj+Kp)+delta} + Id*{beta*B*Kd+epsilon} + 2*(Tar(n)+launch)]
+
+    TP=1 stores q, p, and launch_ms as 0, so the communication term is 0.
+    Ip and Id are 1 when that phase is in the iteration and 0 otherwise.
+    """
+    coeff = resolved["coefficients"]
+    n = Ip * Cj + Id * B
+    gemm = coeff["a_ms_per_token"] * n + coeff["b_ms"]
+    prefill = Ip * (coeff["alpha"] * Cj * (Cj + Kp) + coeff["delta_ms"])
+    decode = Id * (coeff["beta"] * B * Kd + coeff["epsilon_ms"])
+    tar = coeff["q_ms"] + coeff["p_ms_per_byte"] * (2.0 * resolved["hidden"] * n)
+    comm = 2.0 * (tar + coeff["launch_ms"])
+    layer = gemm + prefill + decode + comm
+    return {
+        "n": n,
+        "gemm_ms": gemm,
+        "prefill_attn_ms": prefill,
+        "decode_attn_ms": decode,
+        "tar_ms": tar,
+        "comm_ms": comm,
+        "layer_ms": layer,
+        "t_batch_ms": resolved["num_layers"] * layer,
+    }
+
+
+def t_batch(
+    resolved: dict,
+    *,
+    Ip: int,
+    Cj: float,
+    Kp: float,
+    Id: int,
+    B: float,
+    Kd: float,
+) -> float:
+    """Return one iteration time in milliseconds. See t_batch_terms for the formula."""
+    return t_batch_terms(resolved, Ip=Ip, Cj=Cj, Kp=Kp, Id=Id, B=B, Kd=Kd)["t_batch_ms"]
+
+
 def _context_limits(layers: int, coeff: dict, hidden: int, communicate: bool, kv_tokens: int, context: int) -> dict:
     if communicate:
         t0 = layers * (coeff["b"] + coeff["epsilon"] + 2.0 * coeff["q"] + 2.0 * LAUNCH_MS)
