@@ -76,7 +76,7 @@ device、model、TP ごとに、実測 median へ最小二乗を 3 本独立に�
 
 pipeline parallel が 1 の反復時間は、上の GEMM と該当する attention を足して `num_layers` を掛けたものです。層数は CSV に無く、モデル定義の値です。
 
-この 6 個に入らないものは、TP の all-reduce、pipeline の send/recv、CPU 上の schedule と sampler、待ち行列、KV プールの使用率、preempt 後のやり直しです。TP が 2 以上の通信時間は、この μ には含まれていません。
+この 6 個に入らないものは、TP の all-reduce、pipeline の send/recv、CPU 上の schedule と sampler、待ち行列、KV プールの使用率、preempt 後のやり直しです。TP が 2 以上の通信時間は、下の「TP が 2 以上の通信」で all-reduce の直線として足します。
 
 `coefficients.csv` の `fit` 列が次の 2 通りです。
 
@@ -96,6 +96,31 @@ throughput(B) = B / μ_token * 1000  →  B を大きくすると 1000 / t1
 
 `t1 = num_layers * (a + beta * k)` は、operating 域の実測に当てた傾きです。`a` は GEMM、`beta` は decode attention の最小二乗です。`t0` は曲線用に引き直した切片で、その傾きを保ったまま、合成した実測反復時間との残差の中央値です（`knee_summary.csv` の `t0_ms`）。天井は `1000 / t1` トークン/秒です。knee はスループットがこの天井の半分、つまり `1000 / (2 * t1)` になる batch で、直線なら `t0 / t1` に一意に決まります。図の点は実測、線と knee と天井の数値はこの直線です。KV に入る件数 `memory_batch_cap` はデバイスメモリからの別の上限で、スループットの天井ではありません。
 
+## TP が 2 以上の通信
+
+計算の 6 係数は、TP ごとに compute のプロファイルから既に当たっています。TP=1 では通信項は 0 です。TP が 2 以上のときは、`data/profiling/network/{network}/all_reduce.csv` の median をメッセージサイズの直線で足します。
+
+```text
+size_bytes = n * 2 * embedding_dim
+T_ar(n) = q + p * size_bytes
+```
+
+`n` はその反復の active token 数、`embedding_dim` は隠れ次元、`2` は fp16 のバイト数です。Vidur は層の中で attention の後と MLP の後に 1 回ずつこの時間を足し、さらに設定の起動オーバーヘッド（既定 0.02 ミリ秒、`nccl_cpu_launch_overhead_ms`）を足します。pipeline parallel が 1 の反復時間は次です。
+
+```text
+T = num_layers * (T_layer + 2 * (T_ar(n) + 0.02))
+```
+
+`T_layer` は、その TP 用の `a`、`b`、`alpha`、`beta`、`delta`、`epsilon` で計算した層の時間です。`q` と `p` はモデルではなく、ネットワークプロファイルとワーカー数の組に 1 組です。
+
+当てはめは `analysis/fit_all_reduce.py` です。Vidur と同じく、`collective` が `all_reduce` で `num_workers` と `devices_per_node` が等しい行だけを使います。`fit` が `all` の行は全メッセージ、`size>=64KiB` は 64 KiB 未満を外した直線です。小さいメッセージは切片に支配されるので、運用域は後者を使います。
+
+Random Forest も、TP が 2 以上のときだけ同じ行を学習します。入力は `size / (embedding_dim * 2)` で戻したトークン数、目的変数は `time_stats.all_reduce.median` です。pipeline parallel が 2 以上の send/recv は別ファイルで、このプログラムの対象外です。
+
+`all_reduce.csv` は A100 と H100 の `*_dgx` と `*_pairwise_nvlink` にあります。A40 の network ディレクトリにはこのファイルが無く、all-reduce の係数は出せません。
+
+A100 DGX、ワーカー 2、`size>=64KiB` では `q = 0.045` ミリ秒、`p = 6.1` マイクロ秒/MiB、当てはめ点の MAPE は 5.8% です。Llama-2-7B（`embedding_dim = 4096`）で `n = 512` ならメッセージは 4 MiB、`T_ar` は約 0.070 ミリ秒です。層数 32 で 2 回足すと、起動 0.02 ミリ秒を含めて反復あたり約 5.7 ミリ秒です。ワーカーを 8 にすると同じプロファイルの MAPE は 16.7% まで広がります。pairwise の 4 ワーカーは DGX より傾きが大きく、接続の名前まで係数のキーに含めます。
+
 ## 実行
 
 リポジトリルートで実行します。出力先 `analysis_output/` は Git に含まれません。
@@ -103,6 +128,7 @@ throughput(B) = B / μ_token * 1000  →  B を大きくすると 1000 / t1
 ```bash
 python analysis/compare_mu_formula.py --output analysis_output/accuracy
 python analysis/plot_mu_saturation.py --output analysis_output/curves
+python analysis/fit_all_reduce.py --output analysis_output/network
 ```
 
 1 組に絞る例:
@@ -218,6 +244,28 @@ decode の batch 64 以上では差は縮みますが、prefill のような 1% 
 | `plots/*.svg` | 上の曲線。decode の点はプロファイル実測、線は式 |
 
 `memory_batch_cap` が 0 の行は、その TP では重みがデバイスメモリの 9 割に入りません。待ち行列はこの曲線には入っていません。
+
+## `analysis_output/network` の読み方
+
+`fit_all_reduce.py` は次の 2 ファイルを書きます。
+
+| ファイル | 内容 |
+| --- | --- |
+| `all_reduce_coefficients.csv` | ネットワーク × ワーカー数 × `fit` の `q` と `p` |
+| `all_reduce_errors.csv` | その直線を `all` と `size>=64KiB` に当てたときの誤差 |
+
+| 列 | 意味 |
+| --- | --- |
+| `network` | `a100_dgx`、`h100_pairwise_nvlink` など、CSV のディレクトリ名 |
+| `num_workers` | all-reduce に参加する GPU 数。TP に対応する |
+| `fit` | 直線を当てた範囲。`all` または `size>=64KiB` |
+| `q_ms` | 切片（ミリ秒） |
+| `p_ms_per_byte` | メッセージ 1 バイトあたりの傾き（ミリ秒） |
+| `p_ms_per_mebibyte` | 同じ傾きを MiB あたりにしたもの |
+| `mape_pct` | 当てはめに使った点での絶対パーセント誤差の平均 |
+| `median_ape_pct` | その中央値 |
+
+`all_reduce_errors.csv` の `region` は、その直線をどの範囲で採点したかです。`fit` と `region` が違う行は、大きいメッセージに当てた直線を小さいメッセージに当てたときの誤差です。
 
 ### decode の図の読み方
 
