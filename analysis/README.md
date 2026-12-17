@@ -536,3 +536,17 @@ python analysis/resolve_fit.py --device a100 --model meta-llama/Llama-2-7b-hf --
   ]
 }
 ```
+
+## 制限事項
+
+`python analysis/resolve_fit.py --list` が返す 77 件は、反復時間の係数が揃っている組み合わせの数です。`device`、`model`、TP、ネットワーク方式の組で、計算係数（`operating`）があり、TP が 2 以上のときは同じ装置の all-reduce 係数もあるものです。この 77 件について DES の処理時間は計算できます。77 件すべてを、実測のエンドツーエンド性能と照合できる構成、という意味ではありません。
+
+A40 の TP が 2 以上は all-reduce の実測が無いので、77 件に入っていません。
+
+77 件のうち 8 件は、重みがデバイスメモリの 9 割に載らず、`weights_fit` が偽です。係数は出ますが、その構成では起動できません。
+
+- A100、TP=1: Qwen-72B、Llama-2-70B、Llama-3-70B
+- H100、TP=1: Qwen-72B、Llama-2-70B
+- A40、TP=1: Qwen-72B、CodeLlama-34B、Llama-2-70B
+
+残る 69 件が、メモリに載る前提で DES に渡せる構成です。照合できるのは、プロファイルに記録された median と簡易式の反復時間です。待ち行列まで含めたシステム全体の実測は、この 77 件には含まれていません。各構成の `B` は、想定する `Kd` の行の `batch_low` から `batch_high` までを使います。
