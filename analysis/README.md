@@ -129,6 +129,7 @@ A100 DGX、ワーカー 2、`size>=64KiB` では `q = 0.045` ミリ秒、`p = 6.
 python analysis/compare_mu_formula.py --output analysis_output/accuracy
 python analysis/plot_mu_saturation.py --output analysis_output/curves
 python analysis/fit_all_reduce.py --output analysis_output/network
+python analysis/resolve_fit.py --device a100 --model meta-llama/Llama-2-7b-hf --tp 1
 ```
 
 1 組に絞る例:
@@ -276,3 +277,18 @@ decode の SVG は左右 2 枚です。左は `μ_token`、つまりその 1 反
 batch 128 以下の点は、その `k` に近い合成実測です。各線上の点がもう 1 つ、計算した knee です。実測は batch 128 までで、天井そのものは計測されていません。knee の batch が 128 を超える線は、最後の実測点より右に knee が来ます。
 
 各線は自分の knee の 2.5 倍の batch で描画を止めます。そこでの遅延はどの `k` でも `3.5 * t0` です。右端の遅延が線どうしで揃って見えるのはこの描画範囲のためで、遅延の限界ではありません。A40、CodeLlama-34B、TP=1 では `t0` が 99.6 ミリ秒なので、右端は約 348 ミリ秒です。`k = 1024` の線は batch 約 272 で終わり、knee は 109、そこでの遅延は 199 ミリ秒、天井は 1094 トークン/秒です。描画端 272 の半分を knee と読むと約 135 になりますが、式の knee は 109 で、描画端の約 4 割の位置です。この TP=1 は重みが A40 の 9 割に乗らないので、メモリ上限の縦線はありません。 
+
+## DES への引き当て
+
+`analysis/resolve_fit.py` の `resolve(device, model, tp, network)` は、その 4 つから係数を 1 組返します。計算は `coefficients.csv` の `operating`、通信は `all_reduce_coefficients.csv` の `size>=64KiB` です。TP=1 では通信項を 0 にし、`network` は使いません。`H` はモデルの `embedding_dim` で、選択項目ではありません。
+
+返る制限は、コンテキスト長 `k` ごとに次です。
+
+- KV トークン予算は、デバイスメモリの 9 割から、その TP の重みを引いた残りです。同時件数の上限は `予算 / k` です。予算が 0 の組み合わせは重みが載りません。
+- decode の推奨 batch は 8 以上、`min(knee, KV 件数, 128)` 以下です。knee は `Tbatch` の切片 `L * (b + ε)`（TP が 2 以上では通信の切片と起動 0.02 ミリ秒を 2 回分足す）から計算します。曲線 CSV の `t0_ms` は実測反復に合わせた別の切片なので、ここより大きくなります。
+- チャンクは 128、256、512、1024 のうち、prefix なしの混合反復がその batch の decode だけの反復の 2 倍以内になる最大値です。
+
+```bash
+python analysis/resolve_fit.py --list
+python analysis/resolve_fit.py --device a100 --model meta-llama/Llama-2-7b-hf --tp 2 --network a100_dgx
+```
