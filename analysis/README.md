@@ -280,13 +280,65 @@ batch 128 以下の点は、その `k` に近い合成実測です。各線上�
 
 ## DES への引き当て
 
-`analysis/resolve_fit.py` の `resolve(device, model, tp, network)` は、その 4 つから係数を 1 組返します。計算は `coefficients.csv` の `operating`、通信は `all_reduce_coefficients.csv` の `size>=64KiB` です。TP=1 では通信項を 0 にし、`network` は使いません。`H` はモデルの `embedding_dim` で、選択項目ではありません。
+`analysis/resolve_fit.py` の `resolve(device, model, tp, network)` は、HW、モデル、TP、ネットワーク方式から係数を 1 組返します。計算は `coefficients.csv` の `operating`、通信は `all_reduce_coefficients.csv` の `size>=64KiB` です。TP=1 では通信項を 0 にし、`network` は使いません。`H` はモデルの `embedding_dim` で、選択項目ではありません。
 
-返る制限は、コンテキスト長 `k` ごとに次です。
+この関数はスケジューラではありません。1 反復の処理時間に使う係数と、設計時に見る範囲を返します。反復ごとの `Ip`、`Id`、`Cj`、`B`、`Kp`、`Kd` は DES の状態から渡します。`contexts` の `context` は、その範囲を描くために固定した decode 側の平均 KV 長 `Kd` です。
 
-- KV トークン予算は、デバイスメモリの 9 割から、その TP の重みを引いた残りです。同時件数の上限は `予算 / k` です。予算が 0 の組み合わせは重みが載りません。
-- decode の推奨 batch は 8 以上、`min(knee, KV 件数, 128)` 以下です。knee は `Tbatch` の切片 `L * (b + ε)`（TP が 2 以上では通信の切片と起動 0.02 ミリ秒を 2 回分足す）から計算します。曲線 CSV の `t0_ms` は実測反復に合わせた別の切片なので、ここより大きくなります。
-- チャンクは 128、256、512、1024 のうち、prefix なしの混合反復がその batch の decode だけの反復の 2 倍以内になる最大値です。
+### `batch_high` とチャンク
+
+`contexts` の各行は `Kd` を 128、512、1024、2048、4096 に固定したときの目安です。
+
+`knee_batch` が decode だけの knee です。`t0 / t1` で、スループットが天井の半分になる batch です。`t0` は `L * (b + ε)` です。TP が 2 以上では、通信の切片と起動 0.02 ミリ秒を層あたり 2 回足します。曲線 CSV の `t0_ms` は実測反復に合わせた別の切片なので、ここの knee より大きくなります。
+
+`batch_high` は knee そのものではありません。`min(knee_batch, kv_batch_cap, 128)` です。128 はプロファイルした decode batch の上限です。`batch_binding` が、その三つのうちどれが上限になったかを示します。`knee` のときは `batch_high` が knee と一致し、`memory` のときは KV が先に埋まり、`profiled` のときは実測の 128 が先に来ます。`batch_low` は、`batch_high` が 8 以上なら 8、それ未満で 1 件は載るなら 1 です。8 は operating の当てはめに使った decode batch の下限です。
+
+`chunk_size` は 512 に固定していません。128、256、512、1024 のうち、`B = batch_high` かつ `Kp = 0` の混合反復が、同じ `B` の decode だけの反復の 2 倍以内に収まる最大値です。どれも超えるときは 128 を返し、`chunk_within_2x` が偽になります。この値は Sarathi の `Cmax` の候補です。その反復の prefill 長 `Cj` ではありません。判定は `Cj + B <= Cmax` を課さず、候補の `Cj` を `batch_high` に足した処理時間だけを見ています。
+
+Sarathi で DES を動かすときは、`Cmax` を設定として持ち、反復ごとに prefill へ回すトークンを `B` から逆算します。
+
+```text
+Cj = min(残りの入力, Cmax - B)
+```
+
+`B` が小さいときは `Cj` が `Cmax` 近くまで広がり、`B` が `Cmax` 以上ならその反復の prefill は 0 です。ツールの `chunk_size` を `Cmax` に採用しても、Sarathi の既定 512 を採用しても、式に渡すのはこの `Cj` と、その反復の `B`、`Kp`、`Kd` です。
+
+### 出力のうち DES に渡すもの
+
+反復時間の計算に使います。プロファイルを選んだときに 1 回引き、リクエストのたびに引き直すものではありません。
+
+| フィールド | 役割 |
+| --- | --- |
+| `coefficients` の `a_ms_per_token`、`b_ms`、`alpha`、`delta_ms`、`beta`、`epsilon_ms` | 層の計算時間 |
+| `q_ms`、`p_ms_per_byte`、`launch_ms` | TP が 2 以上の all-reduce。TP=1 では 0 |
+| `hidden` | 通信バイト数に使う `H` |
+| `num_layers` | 層数 `L`。層時間に掛ける |
+| `device`、`model`、`tp`、`network` | 上の係数を一意に引くキー |
+
+実行中に DES が自分で更新し、同じ式へ渡すものは出力にありません。`Ip`、`Id`、`Cj`、`B`、`Kp`、その反復の decode リクエストの平均 `Kd` です。
+
+### スケジューラの制約に使えるもの
+
+処理時間の式には入りません。受付や同時実行数の上限にするなら、DES のスケジューラ側で使います。
+
+| フィールド | 役割 |
+| --- | --- |
+| `weights_fit` | 偽なら重みがデバイスメモリの 9 割に載らず、その構成では起動しない |
+| `kv_token_budget` | 重みを除いたあとに KV へ使えるトークン数 |
+| `kv_batch_cap` | その `Kd` を全リクエストが占有するときの同時件数 `kv_token_budget / Kd` |
+| `batch_low`、`batch_high`、`batch_binding` | 推奨する decode 件数の範囲と、上限の理由。式は範囲外の `B` でも計算できる |
+
+### 設計時の確認だけで、イベントループには渡さないもの
+
+係数からいつでも再計算できます。Sarathi の `Cmax` を 512 など別の値にするなら、チャンクの 3 列は使いません。
+
+| フィールド | 役割 |
+| --- | --- |
+| `t0_ms`、`t1_ms` | decode だけの直線 `t0 + t1 * B` |
+| `knee_batch` | その直線の knee。`batch_high` より大きいことがある |
+| `throughput_ceiling_tok_s` | 天井 `1000 / t1`（トークン/秒） |
+| `chunk_size` | `Cmax` の候補。反復ごとの `Cj` ではない |
+| `chunk_over_decode`、`chunk_within_2x` | その候補を `batch_high` に足した混合反復が、decode だけの反復の何倍か |
+| `contexts[].context` | 上の列を出したサンプルの `Kd`。実行中の `Kd` はリクエスト状態の平均 |
 
 ```bash
 python analysis/resolve_fit.py --list
