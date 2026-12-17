@@ -179,6 +179,7 @@ num_layers = 32
 ### `errors.csv`
 
 1 行が「どの部品を、どの範囲で、何% ずれたか」です。同じプロファイルについて `fit` と `component` と `region` の組み合わせが並びます。
+errors は、簡易式とプロファイルに記録された median の差です。Random Forest の予測値は入っていません。
 
 | 列 | 意味 |
 | --- | --- |
