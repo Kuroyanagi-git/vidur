@@ -20,6 +20,16 @@ The recommended batch runs from 8 up to min(knee, KV batch cap, 128). The
 chunk size is the largest of 128, 256, 512, 1024 whose mixed iteration, with
 no prefill prefix, stays within twice the decode-only iteration at that batch.
 
+このモジュールの中で参照する外部ファイルとの関係は、以下の通りです。
+- analysis_output/accuracy/coefficients.csv: 計算係数のCSVファイル
+- analysis_output/network/all_reduce_coefficients.csv: ネットワーク係数のCSVファイル
+- data/model_specs.json: モデル仕様のJSONファイル
+
+mu_formulaの中の関数を使って、次のデータを取得します。
+- CONTEXT_GRID: コンテキスト長のグリッド
+- DEVICE_MEMORY_GB: デバイスのメモリサイズの辞書
+- MODEL_SPECS: モデル仕様の辞書
+
 Example:
     python analysis/resolve_fit.py --device a100 --model meta-llama/Llama-2-7b-hf --tp 1
     python analysis/resolve_fit.py --device a100 --model meta-llama/Llama-2-7b-hf --tp 2 --network a100_dgx
@@ -73,6 +83,8 @@ def _find_output(path: Path) -> Path:
 def _token_budget(device: str, spec: dict, tp: int) -> int:
     """
     Return the maximum number of KV tokens that fit in device memory, or 0 if unknown.
+    DEVICE_MEMORY_GB is a hard-coded table of device memory sizes. The KV budget is
+    the available memory minus the model parameters, divided by the per-token KV size.
     """
     memory_gb = DEVICE_MEMORY_GB.get(device)
     if memory_gb is None:
