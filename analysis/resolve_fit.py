@@ -1,4 +1,5 @@
-"""Resolve one DES configuration to a unique service-time fit and its limits.
+"""
+Resolve one DES configuration to a unique service-time fit and its limits.
 
 The key is device, model, tensor parallel, and network profile. Compute
 coefficients are the operating fit in analysis_output/accuracy/coefficients.csv.
@@ -54,8 +55,8 @@ CHUNK_CANDIDATES = (128, 256, 512, 1024)
 
 
 def _find_output(path: Path) -> Path:
-    """Find a coefficient CSV from the working directory or the repo root.
-
+    """
+    Find a coefficient CSV from the working directory or the repo root.
     Notebooks often start in analysis/, while the CSV lives at the repo root.
     """
     if path.is_file():
@@ -70,6 +71,9 @@ def _find_output(path: Path) -> Path:
 
 
 def _token_budget(device: str, spec: dict, tp: int) -> int:
+    """
+    Return the maximum number of KV tokens that fit in device memory, or 0 if unknown.
+    """
     memory_gb = DEVICE_MEMORY_GB.get(device)
     if memory_gb is None:
         return 0
@@ -82,6 +86,9 @@ def _token_budget(device: str, spec: dict, tp: int) -> int:
 
 
 def _load_compute(path: Path) -> dict:
+    """
+    Load the compute coefficients CSV into a dictionary keyed by (device, model, tp).
+    """
     import csv
 
     chosen = {}
@@ -105,6 +112,9 @@ def _load_compute(path: Path) -> dict:
 
 
 def _load_network(path: Path) -> dict:
+    """
+    Load the network coefficients CSV into a dictionary keyed by (network, num_workers).
+    """
     import csv
 
     chosen = {}
@@ -134,7 +144,9 @@ def iteration_ms(
     decode_kv: float,
     communicate: bool,
 ) -> float:
-    """One pipeline-parallel-1 iteration, in milliseconds."""
+    """
+    One pipeline-parallel-1 iteration, in milliseconds.
+    """
     tokens = prefill * chunk + decode * batch
     layer = (
         coeff["a"] * tokens
@@ -157,8 +169,8 @@ def t_batch_terms(
     B: float,
     Kd: float,
 ) -> dict:
-    """Break one iteration into the DES formula. Times are milliseconds.
-
+    """
+    Break one iteration into the DES formula. Times are milliseconds.
     n = Ip*Cj + Id*B
     Tar(n) = q + p*(2*H*n)
     Tbatch = L * [a*n + b + Ip*{alpha*Cj*(Cj+Kp)+delta} + Id*{beta*B*Kd+epsilon} + 2*(Tar(n)+launch)]
@@ -196,11 +208,16 @@ def t_batch(
     B: float,
     Kd: float,
 ) -> float:
-    """Return one iteration time in milliseconds. See t_batch_terms for the formula."""
+    """
+    Return one iteration time in milliseconds. See t_batch_terms for the formula.
+    """
     return t_batch_terms(resolved, Ip=Ip, Cj=Cj, Kp=Kp, Id=Id, B=B, Kd=Kd)["t_batch_ms"]
 
 
 def _context_limits(layers: int, coeff: dict, hidden: int, communicate: bool, kv_tokens: int, context: int) -> dict:
+    """
+    Return the batch, KV, and chunk limits for one context length.
+    """
     if communicate:
         t0 = layers * (coeff["b"] + coeff["epsilon"] + 2.0 * coeff["q"] + 2.0 * LAUNCH_MS)
         t1 = layers * (coeff["a"] + coeff["beta"] * context + 4.0 * coeff["p"] * hidden)
@@ -262,8 +279,8 @@ def resolve(
     compute_path: Path = DEFAULT_COMPUTE,
     network_path: Path = DEFAULT_NETWORK,
 ) -> dict:
-    """Return the unique fit and the batch, KV, and chunk limits.
-
+    """
+    Return the unique fit and the batch, KV, and chunk limits.
     Raises KeyError when the compute profile or, for TP > 1, the network
     profile is missing. network is ignored when tp is 1.
     """
@@ -318,6 +335,9 @@ def available(
     compute_path: Path = DEFAULT_COMPUTE,
     network_path: Path = DEFAULT_NETWORK,
 ) -> list[dict]:
+    """
+    Return all available configurations of device, model, tensor parallel, and network.
+    """
     compute_path = _find_output(compute_path)
     network_path = _find_output(network_path)
     compute = _load_compute(compute_path)
@@ -334,6 +354,22 @@ def available(
 
 
 def parse_args() -> argparse.Namespace:
+    """
+    Parse command-line arguments. Currently supported options in the current 
+    prearranged data analysis framework are: 
+    --device: a40, a100, h100, l4, l40, l4d, l40d, l4d_80gb, l40d_80gb, l4d_160gb, 
+              l40d_160gb, l4d_320gb, l40d_320gb.
+    --model: meta-llama, Llama-2-7b-hf, Llama-2-13b-hf, Llama-2-70b-hf, Llama-2-7b-chat-hf, 
+             Llama-2-13b-chat-hf, Llama-2-70b-chat-hf, Llama-2-7b-instruct-hf, 
+             Llama-2-13b-instruct-hf, Llama-2-70b-instruct-hf.
+    --tp(The tensor parallelism degree): 1, 2, 4. 
+    --network(The network profile name): a100_dgx, a100_4x, a100_8x, h100_dgx, h100_4x, 
+                                         h100_8x, l4_4x, l4_8x, l40_4x, l40_8x. 
+    --list(List available configurations):   
+    --compute: Path to the compute coefficients CSV file.  
+    --network-csv: Path to the network coefficients CSV file.
+    """
+    
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", type=str, default=None)
     parser.add_argument("--model", type=str, default=None)
@@ -346,6 +382,9 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    """
+    Resolve one DES configuration to a unique service-time fit and its limits.
+    """
     args = parse_args()
     if args.list or not (args.device and args.model and args.tp):
         rows = available(args.compute, args.network_csv)

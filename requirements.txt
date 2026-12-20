@@ -20,11 +20,15 @@ h11==0.16.0
 httpcore==1.0.9
 idna==3.22
 interface_meta==2.0.1
+ipykernel==7.3.0
+ipython==8.39.0
 jedi==0.20.2
 joblib==1.6.0
+jupyter_client==8.10.0
 jupyter_core==5.9.1
 kiwisolver==1.5.1
 logistro==2.0.1
+matplotlib==3.10.9
 matplotlib-inline==0.2.2
 narwhals==2.30.0
 nest-asyncio2==1.7.4
